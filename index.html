@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Request Form & Approval Workflow</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=swap" rel="stylesheet">
   <style>
     :root {
       --bg: #0f172a;
@@ -48,6 +51,14 @@
     .btn-approve { background: var(--ok); color: #052e16; }
     .btn-reject { background: var(--bad); color: #fff; }
     .btn-secondary { background: #334155; color: var(--text); }
+
+    /* Live Toast Notification */
+    .live-toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 999;
+      background: #16a34a; color: #fff; padding: 12px 18px; border-radius: 10px;
+      font-weight: 700; font-size: 0.9rem; box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+      display: none;
+    }
 
     /* Creator Form & Archive Filter Box */
     .form-card {
@@ -100,6 +111,7 @@
       padding: 24px 28px;
       margin-bottom: 18px;
       box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+      position: relative;
     }
     .paper-header {
       display: flex;
@@ -190,7 +202,7 @@
       text-align: center;
     }
 
-    /* Signatories Section */
+    /* Automated E-Signatures & Stamps */
     .sig-row-3 {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
@@ -201,15 +213,39 @@
     }
     @media (max-width: 720px) { .sig-row-3 { grid-template-columns: 1fr; } }
     .sig-box { display: flex; flex-direction: column; align-items: center; }
-    .sig-label { align-self: flex-start; font-weight: 600; margin-bottom: 18px; color: #334155; }
-    .sig-stamp {
-      font-size: 0.72rem;
-      font-weight: 800;
-      color: #15803d;
-      min-height: 16px;
-      margin-bottom: 2px;
+    .sig-label { align-self: flex-start; font-weight: 600; margin-bottom: 6px; color: #334155; }
+    .sig-area {
+      min-height: 54px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding-bottom: 3px;
     }
-    .sig-stamp.rejected { color: #b91c1c; }
+    .e-sign-script {
+      font-family: 'Caveat', cursive;
+      font-size: 1.55rem;
+      font-weight: 700;
+      color: #1d4ed8;
+      line-height: 1;
+      transform: rotate(-3deg);
+    }
+    .e-stamp {
+      display: inline-block;
+      border: 2px solid #15803d;
+      color: #15803d;
+      font-size: 0.68rem;
+      font-weight: 800;
+      padding: 1px 6px;
+      border-radius: 4px;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      margin-top: 2px;
+    }
+    .e-stamp.rejected {
+      border-color: #b91c1c;
+      color: #b91c1c;
+    }
     .sig-line {
       border-top: 1px solid #0f172a;
       width: 100%;
@@ -220,7 +256,7 @@
     .sig-sub { font-size: 0.78rem; font-weight: 600; color: #334155; }
     .sig-warden {
       margin: 24px auto 6px;
-      max-width: 300px;
+      max-width: 310px;
       text-align: center;
       font-size: 0.85rem;
     }
@@ -257,12 +293,14 @@
 
     @media print {
       body { background: #fff; padding: 0; }
-      header, #createSection, .archive-bar, .date-group-header, .steps-track, .workflow-bar, .no-print { display: none !important; }
+      header, #createSection, .archive-bar, .date-group-header, .steps-track, .workflow-bar, .live-toast, .no-print { display: none !important; }
       .paper-form { box-shadow: none; border: none; page-break-after: always; }
     }
   </style>
 </head>
 <body>
+  <div id="liveToast" class="live-toast"></div>
+
   <!-- LOGIN VIEW -->
   <div id="loginView" class="login-box">
     <h2>Request Form System Login</h2>
@@ -372,6 +410,14 @@
     let draftRows = [{ name: "", qty: "1" }];
     let activeDateFilter = "";
     let activeStatusTab = "all";
+
+    function showToast(msg) {
+      const el = document.getElementById("liveToast");
+      if (!el) return;
+      el.textContent = msg;
+      el.style.display = "block";
+      setTimeout(() => { el.style.display = "none"; }, 4000);
+    }
 
     function todayISO() {
       const d = new Date();
@@ -565,7 +611,20 @@
     function subscribeRealtime() {
       if (channelSub) return;
       channelSub = sb.channel("requests-form-realtime")
-        .on("postgres_changes", { event: "*", schema: "public", table: "requests" }, () => {
+        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "requests" }, (payload) => {
+          const updated = payload.new || {};
+          if (updated.status === "checked") {
+            showToast(`✔ Request ${updated.control_no || ""} was CHECKED!`);
+          } else if (updated.status === "reviewed") {
+            showToast(`✔ Request ${updated.control_no || ""} was REVIEWED!`);
+          } else if (updated.status === "approved") {
+            showToast(`✔ Request ${updated.control_no || ""} is APPROVED BY WARDEN!`);
+          } else if (updated.status === "rejected") {
+            showToast(`✖ Request ${updated.control_no || ""} was DISAPPROVED.`);
+          }
+          fetchItems();
+        })
+        .on("postgres_changes", { event: "INSERT", schema: "public", table: "requests" }, () => {
           fetchItems();
         })
         .subscribe();
@@ -649,7 +708,7 @@
       const { error } = await sb.from("requests")
         .update({
           status: "checked",
-          checked_by: `CHECKED (${nowStamp()})`,
+          checked_by: `CHECKED • ${nowStamp()}`,
           comments: updatedComments
         })
         .eq("id", id);
@@ -671,7 +730,7 @@
       const { error } = await sb.from("requests")
         .update({
           status: "reviewed",
-          reviewed_by: `REVIEWED (${nowStamp()})`,
+          reviewed_by: `REVIEWED • ${nowStamp()}`,
           comments: updatedComments
         })
         .eq("id", id);
@@ -708,7 +767,7 @@
       const { error } = await sb.from("requests")
         .update({
           status: decision,
-          approved_by: `${label} (${nowStamp()})`,
+          approved_by: `${label} • ${nowStamp()}`,
           comments: updatedComments
         })
         .eq("id", id);
@@ -744,8 +803,8 @@
       if (status === "pending_check") return "For Checking (WDU JNOR)";
       if (status === "checked") return "For Review (Chief Searcher)";
       if (status === "reviewed") return "For Approval (Warden)";
-      if (status === "approved") return "Approved by Warden";
-      if (status === "rejected") return "Dili Approve / Disapproved";
+      if (status === "approved") return "✔ Approved by Warden";
+      if (status === "rejected") return "✖ Dili Approve / Disapproved";
       return status;
     }
 
@@ -756,14 +815,14 @@
       let s4 = "";
       let s4Text = "4. Warden Approval";
       if (status === "reviewed") { s4 = "current"; s4Text = "4. For Approval"; }
-      else if (status === "approved") { s4 = "done"; s4Text = "4. Approved"; }
-      else if (status === "rejected") { s4 = "rejected"; s4Text = "4. Dili Approve"; }
+      else if (status === "approved") { s4 = "done"; s4Text = "4. ✔ Approved"; }
+      else if (status === "rejected") { s4 = "rejected"; s4Text = "4. ✖ Dili Approve"; }
 
       return `
         <div class="steps-track">
-          <div class="step-pill ${s1}">1. Creator / Sent</div>
-          <div class="step-pill ${s2}">2. Checked</div>
-          <div class="step-pill ${s3}">3. Reviewed</div>
+          <div class="step-pill ${s1}">${status === "draft" ? "1. Draft" : "1. ✔ Sent"}</div>
+          <div class="step-pill ${s2}">${["checked","reviewed","approved","rejected"].includes(status) ? "2. ✔ Checked" : "2. Checking"}</div>
+          <div class="step-pill ${s3}">${["reviewed","approved","rejected"].includes(status) ? "3. ✔ Reviewed" : "3. Review"}</div>
           <div class="step-pill ${s4}">${s4Text}</div>
         </div>
       `;
@@ -797,15 +856,15 @@
         actionButtons += `<button class="btn-send" onclick="sendToChecker('${item.id}')">Send to Checker</button>`;
       }
       if (currentRole === "checker" && item.status === "pending_check") {
-        actionButtons += `<button onclick="markChecked('${item.id}')">Mark as Checked</button>`;
+        actionButtons += `<button onclick="markChecked('${item.id}')">✔ Mark as Checked</button>`;
       }
       if (currentRole === "reviewer" && item.status === "checked") {
-        actionButtons += `<button onclick="markReviewed('${item.id}')">Mark as Reviewed</button>`;
+        actionButtons += `<button onclick="markReviewed('${item.id}')">✔ Mark as Reviewed</button>`;
       }
       if (currentRole === "approver" && (item.status === "reviewed" || item.status === "checked")) {
         actionButtons += `
-          <button class="btn-approve" onclick="decideItem('${item.id}', 'approved')">Approve</button>
-          <button class="btn-reject" onclick="decideItem('${item.id}', 'rejected')">Dili Approve</button>
+          <button class="btn-approve" onclick="decideItem('${item.id}', 'approved')">✔ Approve</button>
+          <button class="btn-reject" onclick="decideItem('${item.id}', 'rejected')">✖ Dili Approve</button>
         `;
       }
 
@@ -826,6 +885,12 @@
           <strong>${escapeHtml(c.author)}</strong> <span class="muted">(${escapeHtml(c.time)})</span>: ${escapeHtml(c.text)}
         </div>
       `).join("");
+
+      const isSubmitted = item.status !== "draft";
+      const isChecked = Boolean(item.checked_by);
+      const isReviewed = Boolean(item.reviewed_by);
+      const isApproved = item.status === "approved";
+      const isRejected = item.status === "rejected";
 
       return `
         <section class="paper-form">
@@ -875,21 +940,36 @@
           <div class="sig-row-3">
             <div class="sig-box">
               <div class="sig-label">Requested By:</div>
-              <div class="sig-stamp">${item.status !== "draft" ? "SUBMITTED" : ""}</div>
+              <div class="sig-area">
+                ${isSubmitted ? `
+                  <div class="e-sign-script">${escapeHtml(item.pdl_name || "Signed")}</div>
+                  <div class="e-stamp">✔ SUBMITTED</div>
+                ` : ""}
+              </div>
               <div class="sig-line">${escapeHtml(item.pdl_name || "PDL Name")}</div>
               <div class="sig-sub">PDL Name</div>
             </div>
 
             <div class="sig-box">
               <div class="sig-label">Checked By:</div>
-              <div class="sig-stamp">${escapeHtml(item.checked_by || "")}</div>
+              <div class="sig-area">
+                ${isChecked ? `
+                  <div class="e-sign-script">J. M. Maglang</div>
+                  <div class="e-stamp">✔ ${escapeHtml(item.checked_by)}</div>
+                ` : ""}
+              </div>
               <div class="sig-line">JO2 Jimmy M. Maglang</div>
               <div class="sig-sub">(WDU JNOR)</div>
             </div>
 
             <div class="sig-box">
               <div class="sig-label">Reviewed By:</div>
-              <div class="sig-stamp">${escapeHtml(item.reviewed_by || "")}</div>
+              <div class="sig-area">
+                ${isReviewed ? `
+                  <div class="e-sign-script">N. C. Mira</div>
+                  <div class="e-stamp">✔ ${escapeHtml(item.reviewed_by)}</div>
+                ` : ""}
+              </div>
               <div class="sig-line">SJO3 Noel C. Mira</div>
               <div class="sig-sub">(CHIEF SEARCHER)</div>
             </div>
@@ -897,7 +977,12 @@
 
           <div class="sig-warden">
             <div class="sig-label" style="text-align:left;">Approved By:</div>
-            <div class="sig-stamp ${item.status === "rejected" ? "rejected" : ""}">${escapeHtml(item.approved_by || "")}</div>
+            <div class="sig-area">
+              ${(isApproved || isRejected) ? `
+                <div class="e-sign-script" style="color:${isRejected ? "#b91c1c" : "#1d4ed8"};">R. A. N. Alcantara</div>
+                <div class="e-stamp ${isRejected ? "rejected" : ""}">${isApproved ? "✔ " : "✖ "}${escapeHtml(item.approved_by)}</div>
+              ` : ""}
+            </div>
             <div class="sig-line">JSUPT. ROVIE ANN N. ALCANTARA</div>
             <div class="sig-sub">(WARDEN)</div>
           </div>
