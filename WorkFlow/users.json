@@ -1,0 +1,5 @@
+{
+  "uid": "user_01",
+  "name": "Kuya Ron",
+  "role": "approver" // Pilianan: "checker", "approver", "commenter", "viewer"
+}

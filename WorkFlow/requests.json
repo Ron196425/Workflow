@@ -1,0 +1,15 @@
+{
+  "title": "Project Plan A",
+  "details": "Para sa Davao site",
+  "status": "pending_check", // "pending_check" -> "checked" -> "approved" o "rejected"
+  "checked_by": "",
+  "approved_by": "",
+  "comments": [
+    {
+      "user": "Maria",
+      "role": "commenter",
+      "text": "Palihug check sa budget.",
+      "timestamp": "2026-12-08 12:30"
+    }
+  ]
+}
